@@ -1,0 +1,462 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WB_BG 背景模板自测</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 22px 26px 46px;
+    font: 14px/1.55 "Segoe UI", "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    color: #22262b; background: #f3f4f6;
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 6px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  h2 { font-size: 15px; margin: 0 0 4px; }
+  code { background: #e9ecf0; border-radius: 4px; padding: 0 4px; font-size: 12.5px; }
+  .hint { color: #6b7280; font-size: 12.5px; margin: 0; }
+  .badge { font-size: 13px; padding: 2px 10px; border-radius: 999px; font-weight: 700; }
+  .badge.pending { background: #e5e7eb; color: #4b5563; }
+  .badge.pass { background: #d9f3e4; color: #116b3d; }
+  .badge.fail { background: #fde2e1; color: #a3261d; }
+  section.block { margin-top: 22px; }
+  .note { font-size: 12.5px; color: #6b7280; margin: 4px 0 0; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(424px, 1fr)); gap: 14px; margin-top: 10px; }
+  .card { background: #fff; border: 1px solid #e2e5e9; border-radius: 10px; padding: 10px 10px 8px; box-shadow: 0 1px 2px rgba(16, 24, 40, .04); }
+  .card-title { font-size: 12.5px; font-weight: 600; color: #333a42; margin-bottom: 6px; display: flex; justify-content: space-between; gap: 8px; }
+  .card-title .tag { font-weight: 500; color: #8b929b; font-family: Consolas, monospace; }
+  .card canvas { display: block; border-radius: 6px; border: 1px solid #eceef1; background: #fff; }
+  .card canvas.dark-bg { border-color: #2a2e34; }
+  .card-meta { margin-top: 6px; font-size: 11.5px; color: #7b828c; font-variant-numeric: tabular-nums; }
+  .card-flag { margin-top: 2px; font-size: 11.5px; font-weight: 600; }
+  .card-flag.ok { color: #1a7f4b; }
+  .card-flag.bad { color: #b42318; }
+  table { border-collapse: collapse; width: 100%; margin-top: 10px; background: #fff; border: 1px solid #e2e5e9; border-radius: 10px; overflow: hidden; font-size: 12.5px; }
+  th, td { text-align: left; padding: 6px 10px; border-bottom: 1px solid #eceef1; vertical-align: top; }
+  th { background: #f8f9fb; font-weight: 600; color: #4b5563; }
+  tr:last-child td { border-bottom: none; }
+  td.num { font-variant-numeric: tabular-nums; }
+  td.ok { color: #1a7f4b; font-weight: 600; }
+  td.bad { color: #b42318; font-weight: 600; }
+  pre#summary { margin-top: 10px; padding: 12px; background: #0f1115; color: #c9d1d9; border-radius: 10px; font-size: 12px; overflow: auto; white-space: pre-wrap; max-height: 460px; }
+  /* 紧凑模式(给截图用):_test_bg.html?shot=1 */
+  body.compact { padding: 14px 16px 20px; }
+  body.compact .grid { grid-template-columns: repeat(4, 312px); justify-content: start; gap: 10px; }
+  body.compact .card { padding: 8px; }
+  body.compact .card-meta { font-size: 10.5px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>白板背景模板自测 <span id="verdict" class="badge pending">运行中…</span></h1>
+  <p class="hint">
+    零依赖 Canvas 2D · <code>src/backgrounds.js</code> · 每张卡片显示实际缩放 / ctx 调用次数 / 耗时 / NaN 检测。
+    页面底部是接口自检、异常与压力测试、以及供脚本抓取的 JSON 摘要。
+    想看紧凑版(截图用)可打开 <code>_test_bg.html?shot=1</code>。
+  </p>
+  <div id="sections"></div>
+
+  <section class="block" id="edgeBlock">
+    <h2>③ 异常与压力测试(离屏 1600×900)</h2>
+    <p class="note">scale = 0 / NaN / 负数 / 1e-6 / 1e4、超远平移、只给 dark:true、opts 缺省、0 尺寸 —— 只看“不抛异常、不出 NaN、不碰变换矩阵、调用次数有上限”。</p>
+    <div id="edgeTable"></div>
+  </section>
+
+  <section class="block" id="apiBlock">
+    <h2>④ 接口自检</h2>
+    <div id="apiTable"></div>
+  </section>
+
+  <section class="block" id="jsonBlock">
+    <h2>⑤ JSON 摘要(供脚本 / 无头浏览器抓取)</h2>
+    <p class="note">同时挂在 <code>window.__BG_TEST_SUMMARY__</code>;document.title 会变成 “PASS · …” 或 “FAIL · …”。</p>
+    <pre id="summary">…</pre>
+  </section>
+</div>
+
+<script src="backgrounds.js"></script>
+<script>
+(function () {
+  'use strict';
+
+  var COMPACT = /(?:^|[?&])shot=1(?:&|$)/.test(window.location.search);
+  if (COMPACT) document.body.classList.add('compact');
+
+  var DPR = COMPACT ? 1 : Math.min(window.devicePixelRatio || 1, 2);
+  var CARD_W = COMPACT ? 292 : 400;
+  var CARD_H = COMPACT ? 182 : 250;
+
+  var problems = [];
+  var warnings = 0;
+  var origWarn = console.warn ? console.warn.bind(console) : function () {};
+  var origError = console.error ? console.error.bind(console) : function () {};
+  console.warn = function () { warnings++; origWarn.apply(null, arguments); };
+  console.error = function () { warnings++; origError.apply(null, arguments); };
+
+  function problem(msg) { problems.push(String(msg)); }
+
+  var WB = window.WB_BG;
+  if (!WB || typeof WB.draw !== 'function') problem('window.WB_BG.draw 不存在,页面无法验证');
+
+  /* ---------------- ctx 调用记录 + NaN 检测 ---------------- */
+
+  var TRANSFORM_METHODS = {
+    setTransform: 1, resetTransform: 1, translate: 1, scale: 1, rotate: 1, transform: 1
+  };
+
+  function instrument(ctx, stats) {
+    return new Proxy(ctx, {
+      get: function (target, prop) {
+        var value = target[prop];
+        if (typeof value === 'function' && typeof prop === 'string') {
+          return function () {
+            stats.calls++;
+            if (TRANSFORM_METHODS[prop]) stats.transforms++;
+            if (prop === 'save') stats.saves++;
+            if (prop === 'restore') stats.restores++;
+            for (var i = 0; i < arguments.length; i++) {
+              var a = arguments[i];
+              if (typeof a === 'number' && !isFinite(a)) {
+                stats.bad++;
+                if (stats.samples.length < 3) stats.samples.push(prop + '#' + i + '=' + String(a));
+              }
+            }
+            return value.apply(target, arguments);
+          };
+        }
+        return value;
+      },
+      set: function (target, prop, value) { target[prop] = value; return true; }
+    });
+  }
+
+  function lightTheme() {
+    return { bg: '#ffffff', line: '#e8e8e8', lineStrong: '#d3d3d3', text: '#9aa0a6', dark: false };
+  }
+  function darkTheme() {
+    return { bg: '#1b1d21', line: '#2c3037', lineStrong: '#3d434c', text: '#8f959d', dark: true };
+  }
+
+  /* ---------------- 页面骨架 ---------------- */
+
+  var results = [];
+
+  function makeSection(title, note) {
+    var sec = document.createElement('section');
+    sec.className = 'block';
+    var h = document.createElement('h2');
+    h.textContent = title;
+    sec.appendChild(h);
+    if (note) {
+      var p = document.createElement('p');
+      p.className = 'note';
+      p.textContent = note;
+      sec.appendChild(p);
+    }
+    document.getElementById('sections').appendChild(sec);
+    return sec;
+  }
+
+  function makeGrid(sec) {
+    var g = document.createElement('div');
+    g.className = 'grid';
+    sec.appendChild(g);
+    return g;
+  }
+
+  /* ---------------- 单张模板卡片 ---------------- */
+
+  function renderCard(host, type, scale, theme) {
+    var card = document.createElement('div');
+    card.className = 'card';
+
+    var title = document.createElement('div');
+    title.className = 'card-title';
+    var nameEl = document.createElement('span');
+    nameEl.textContent = (WB && WB.names && WB.names[type]) || type;
+    var idEl = document.createElement('span');
+    idEl.className = 'tag';
+    idEl.textContent = type;
+    title.appendChild(nameEl);
+    title.appendChild(idEl);
+    card.appendChild(title);
+
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.round(CARD_W * DPR);
+    canvas.height = Math.round(CARD_H * DPR);
+    canvas.style.width = CARD_W + 'px';
+    canvas.style.height = CARD_H + 'px';
+    if (theme.dark) canvas.className = 'dark-bg';
+    card.appendChild(canvas);
+
+    var stats = { calls: 0, bad: 0, samples: [], transforms: 0, saves: 0, restores: 0, error: null };
+    var raw = canvas.getContext('2d');
+    raw.setTransform(DPR, 0, 0, DPR, 0, 0); // 和真实调用方一致:ctx 已含 DPR 缩放
+    var pctx = instrument(raw, stats);
+
+    var t0 = performance.now();
+    try {
+      if (!WB || typeof WB.draw !== 'function') throw new Error('WB_BG.draw 缺失');
+      WB.draw(pctx, {
+        type: type,
+        width: CARD_W,
+        height: CARD_H,
+        view: { tx: CARD_W / 2, ty: CARD_H / 2, scale: scale },
+        theme: theme
+      });
+    } catch (err) {
+      stats.error = err;
+    }
+    var ms = performance.now() - t0;
+
+    var meta = document.createElement('div');
+    meta.className = 'card-meta';
+    meta.textContent = 'scale ' + scale + ' · ctx 调用 ' + stats.calls + ' 次 · ' + ms.toFixed(1) + ' ms';
+    card.appendChild(meta);
+
+    var flag = document.createElement('div');
+    var ok = !stats.error && stats.bad === 0 && stats.transforms === 0 && stats.saves === stats.restores;
+    flag.className = 'card-flag ' + (ok ? 'ok' : 'bad');
+    if (stats.error) flag.textContent = '异常:' + (stats.error.message || stats.error);
+    else if (stats.bad) flag.textContent = 'NaN 参数:' + stats.samples.join(', ');
+    else if (stats.transforms) flag.textContent = '非法调用了变换方法';
+    else if (stats.saves !== stats.restores) flag.textContent = 'save/restore 不平衡';
+    else flag.textContent = 'OK';
+    card.appendChild(flag);
+
+    host.appendChild(card);
+
+    if (!ok) problem(type + ' @ scale ' + scale + ':' + flag.textContent);
+    results.push({ type: type, scale: scale, ms: Number(ms.toFixed(2)), calls: stats.calls, ok: ok });
+    return stats;
+  }
+
+  /* ---------------- ① 浅色主题:每个模板各一张 ---------------- */
+
+  var s1 = makeSection('① 浅色主题 · 每个模板各一张', '统一 view:画布中心 = 世界原点。月历用 scale 0.42,一屏能看到相邻月份。');
+  var g1 = makeGrid(s1);
+  if (WB && Array.isArray(WB.types)) {
+    WB.types.forEach(function (type) {
+      renderCard(g1, type, type === 'calendar' ? 0.42 : 1.15, lightTheme());
+    });
+  }
+
+  /* ---------------- ② 深色主题:每个模板各一张 ---------------- */
+
+  var s2 = makeSection('② 深色主题 · 每个模板各一张', '验证 theme.dark 与深色配色;月历同样 scale 0.42。');
+  var g2 = makeGrid(s2);
+  if (WB && Array.isArray(WB.types)) {
+    WB.types.forEach(function (type) {
+      renderCard(g2, type, type === 'calendar' ? 0.42 : 0.8, darkTheme());
+    });
+  }
+
+  /* ---------------- ③ 缩放自适应 / LOD ---------------- */
+
+  var s3 = makeSection('③ 缩放自适应 · LOD 边界', '网格世界步长 20,屏幕间距 < 8px 时自动 ×2/×4/×8;月历缩小时逐级隐藏:日期数字 → 格线 → 整块。');
+  var g3 = makeGrid(s3);
+  [
+    ['grid', 0.12],
+    ['grid', 4],
+    ['dots', 0.2],
+    ['lines', 0.3],
+    ['isometric', 2.2],
+    ['mindmap', 0.55],
+    ['calendar', 1.0],
+    ['calendar', 0.16]
+  ].forEach(function (pair) {
+    renderCard(g3, pair[0], pair[1], lightTheme());
+  });
+
+  /* ---------------- ④ 异常与压力测试 ---------------- */
+
+  function runStress() {
+    var host = document.getElementById('edgeTable');
+    if (!WB || typeof WB.draw !== 'function') {
+      host.textContent = 'WB_BG 缺失,无法做压力测试';
+      return [];
+    }
+
+    var W = 1600, H = 900;
+    var canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    var raw = canvas.getContext('2d');
+    raw.setTransform(1, 0, 0, 1, 0, 0);
+
+    var scenes = [
+      { label: 'scale = 0', view: { tx: 0, ty: 0, scale: 0 }, theme: lightTheme() },
+      { label: 'scale / tx / ty = NaN', view: { tx: NaN, ty: NaN, scale: NaN }, theme: lightTheme() },
+      { label: 'scale = -2', view: { tx: 10, ty: 10, scale: -2 }, theme: lightTheme() },
+      { label: 'scale = 1e-6(极小)', view: { tx: W / 2, ty: H / 2, scale: 1e-6 }, theme: lightTheme() },
+      { label: 'scale = 1e4(极大)', view: { tx: W / 2, ty: H / 2, scale: 1e4 }, theme: lightTheme() },
+      { label: 'tx / ty = -1e6(超远平移)', view: { tx: -1e6, ty: -1e6, scale: 0.8 }, theme: lightTheme() },
+      { label: 'theme 只给 dark:true', view: { tx: W / 2, ty: H / 2, scale: 1 }, theme: { dark: true } },
+      { label: 'opts 完全缺省', noOpts: true },
+      { label: 'width / height = 0', view: { tx: 0, ty: 0, scale: 1 }, theme: lightTheme(), size: 0 }
+    ];
+
+    var rows = [];
+    scenes.forEach(function (scene) {
+      var totalCalls = 0, maxMs = 0, worst = '', bad = 0, transforms = 0, threw = '';
+      (WB.types || []).forEach(function (type) {
+        var stats = { calls: 0, bad: 0, samples: [], transforms: 0, saves: 0, restores: 0 };
+        var pctx = instrument(raw, stats);
+        var t0 = performance.now();
+        try {
+          if (scene.noOpts) {
+            WB.draw(pctx);
+          } else {
+            WB.draw(pctx, {
+              type: type,
+              width: scene.size === 0 ? 0 : W,
+              height: scene.size === 0 ? 0 : H,
+              view: scene.view,
+              theme: scene.theme
+            });
+          }
+        } catch (err) {
+          threw = type + ': ' + (err && err.message ? err.message : String(err));
+        }
+        var ms = performance.now() - t0;
+        totalCalls += stats.calls;
+        bad += stats.bad;
+        transforms += stats.transforms;
+        if (ms > maxMs) { maxMs = ms; worst = type; }
+        if (!threw && stats.saves !== stats.restores) {
+          threw = type + ': save/restore 不平衡';
+        }
+      });
+
+      var ok = !threw && bad === 0 && transforms === 0 && totalCalls < 400000 && maxMs < 200;
+      if (!ok) {
+        problem('压力测试「' + scene.label + '」失败:' +
+          (threw || ('bad=' + bad + ' transforms=' + transforms + ' calls=' + totalCalls + ' maxMs=' + maxMs)));
+      }
+      rows.push({
+        label: scene.label, calls: totalCalls, ms: Number(maxMs.toFixed(1)), worst: worst,
+        bad: bad, transforms: transforms, error: threw, ok: ok
+      });
+    });
+
+    var table = document.createElement('table');
+    table.innerHTML =
+      '<thead><tr><th>场景</th><th>7 个模板累计 ctx 调用</th><th>单次最大耗时</th><th>最慢模板</th>' +
+      '<th>NaN 参数</th><th>变换调用</th><th>结论</th></tr></thead>';
+    var tbody = document.createElement('tbody');
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      for (var i = 0; i < 7; i++) tr.appendChild(document.createElement('td'));
+      var tds = tr.children;
+      tds[0].textContent = r.label;
+      tds[1].textContent = r.calls.toLocaleString();
+      tds[1].className = 'num';
+      tds[2].textContent = r.ms + ' ms';
+      tds[2].className = 'num';
+      tds[3].textContent = r.worst;
+      tds[4].textContent = String(r.bad);
+      tds[4].className = 'num';
+      tds[5].textContent = String(r.transforms);
+      tds[5].className = 'num';
+      tds[6].textContent = r.ok ? 'PASS' : ('FAIL ' + (r.error || ''));
+      tds[6].className = r.ok ? 'ok' : 'bad';
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    host.appendChild(table);
+    return rows;
+  }
+
+  /* ---------------- ⑤ 接口自检 ---------------- */
+
+  function runApiCheck() {
+    var host = document.getElementById('apiTable');
+    var rows = [];
+
+    function add(name, ok, detail) {
+      rows.push({ name: name, ok: !!ok, detail: detail || '' });
+      if (!ok) problem('接口自检失败:' + name + (detail ? '(' + detail + ')' : ''));
+    }
+
+    var required = ['blank', 'grid', 'dots', 'lines', 'calendar', 'mindmap', 'isometric'];
+    add('window.WB_BG 存在', !!WB, WB ? 'object' : 'undefined');
+    if (WB) {
+      add('types 是非空数组', Array.isArray(WB.types) && WB.types.length > 0,
+        Array.isArray(WB.types) ? WB.types.join(', ') : typeof WB.types);
+      var missing = required.filter(function (t) {
+        return !Array.isArray(WB.types) || WB.types.indexOf(t) < 0;
+      });
+      add('types 含全部 7 个模板 id', missing.length === 0, missing.length ? '缺 ' + missing.join(', ') : 'OK');
+      var nameMissing = required.filter(function (t) {
+        return !WB.names || typeof WB.names[t] !== 'string' || !WB.names[t];
+      });
+      add('names 覆盖所有 id', nameMissing.length === 0, nameMissing.length ? '缺 ' + nameMissing.join(', ') : 'OK');
+      add('draw 是函数', typeof WB.draw === 'function', typeof WB.draw);
+      add('minStep === 8', WB.minStep === 8, String(WB.minStep));
+    }
+
+    var table = document.createElement('table');
+    table.innerHTML = '<thead><tr><th>检查项</th><th>结果</th><th>实际值</th></tr></thead>';
+    var tbody = document.createElement('tbody');
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      var td1 = document.createElement('td');
+      td1.textContent = r.name;
+      var td2 = document.createElement('td');
+      td2.textContent = r.ok ? 'PASS' : 'FAIL';
+      td2.className = r.ok ? 'ok' : 'bad';
+      var td3 = document.createElement('td');
+      td3.textContent = r.detail;
+      tr.appendChild(td1);
+      tr.appendChild(td2);
+      tr.appendChild(td3);
+      tbody.appendChild(tr);
+    });
+    table.appendChild(tbody);
+    host.appendChild(table);
+    return rows;
+  }
+
+  /* ---------------- 汇总 ---------------- */
+
+  var stressRows = runStress();
+  var apiRows = runApiCheck();
+
+  if (COMPACT) {
+    ['edgeBlock', 'apiBlock', 'jsonBlock'].forEach(function (id) {
+      var el = document.getElementById(id);
+      if (el) el.style.display = 'none';
+    });
+  }
+
+  var summary = {
+    pass: problems.length === 0 && warnings === 0,
+    dpr: DPR,
+    compact: COMPACT,
+    warnings: warnings,
+    problems: problems,
+    types: WB ? WB.types : null,
+    minStep: WB ? WB.minStep : null,
+    cards: results,
+    api: apiRows,
+    stress: stressRows
+  };
+
+  window.__BG_TEST_SUMMARY__ = summary;
+  document.getElementById('summary').textContent = JSON.stringify(summary, null, 2);
+
+  var verdict = document.getElementById('verdict');
+  if (summary.pass) {
+    verdict.textContent = 'PASS ✓ 全部自检通过';
+    verdict.className = 'badge pass';
+  } else {
+    verdict.textContent = 'FAIL ✗ · 问题 ' + (problems.length + warnings) + ' 项';
+    verdict.className = 'badge fail';
+  }
+  document.title = (summary.pass ? 'PASS' : 'FAIL') + ' · WB_BG 背景模板自测';
+})();
+</script>
+</body>
+</html>

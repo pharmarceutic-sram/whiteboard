@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="color-scheme" content="light">
+<title>白板</title>
+<style>
+  :root{
+    --ink:#1f2328; --muted:#6b7280; --faint:#9ca3af;
+    --line:#e6e8ec; --panel:#ffffff; --bg:#f7f8fa;
+    --accent:#4f6ef7; --accent-weak:#eef1ff; --accent-ink:#3b57d6;
+    --shadow-s:0 1px 2px rgba(16,24,40,.05);
+    --shadow-m:0 2px 4px rgba(16,24,40,.05),0 8px 20px rgba(16,24,40,.08);
+    --shadow-l:0 4px 10px rgba(16,24,40,.06),0 16px 40px rgba(16,24,40,.12);
+    --r:14px;
+  }
+  *{box-sizing:border-box}
+  html,body{
+    margin:0;height:100%;overflow:hidden;
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:14px;color:var(--ink);background:var(--bg);
+    -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
+    overscroll-behavior:none;
+  }
+  button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+  input,textarea{font:inherit;color:inherit}
+
+  /* ---------- 画布 ---------- */
+  #stage{position:fixed;inset:0;touch-action:none;cursor:crosshair;contain:strict}
+  #stage.tool-pan{cursor:grab}
+  #stage.tool-pan.dragging{cursor:grabbing}
+  #stage.tool-select{cursor:default}
+  #stage.tool-eraser{cursor:cell}
+  #base,#live{position:absolute;inset:0;display:block;width:100%;height:100%}
+  #live{pointer-events:none}
+
+  /* ---------- 顶部工具栏 ---------- */
+  #toolbar{
+    position:fixed;top:12px;left:50%;transform:translateX(-50%);
+    display:flex;align-items:center;gap:2px;padding:5px;
+    background:rgba(255,255,255,.94);
+    -webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);
+    border-radius:18px;box-shadow:var(--shadow-l),0 0 0 1px rgba(16,24,40,.045);
+    z-index:30;max-width:calc(100vw - 16px);flex-wrap:nowrap;
+    transition:opacity .18s,transform .18s;
+  }
+  #toolbar.hide{opacity:0;transform:translateX(-50%) translateY(-8px);pointer-events:none}
+  .tb-ico{
+    width:36px;height:36px;border-radius:11px;display:flex;align-items:center;justify-content:center;
+    color:#41474f;transition:background .12s,color .12s,transform .12s;position:relative;flex:0 0 auto;
+  }
+  .tb-ico svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  .tb-ico:hover{background:#f1f3f6}
+  .tb-ico:active{transform:scale(.94)}
+  .tb-ico.on{background:var(--accent-weak);color:var(--accent-ink)}
+  .tb-ico:disabled{opacity:.32;cursor:default;background:none}
+  .tb-sep{width:1px;height:22px;background:var(--line);margin:0 4px;flex:0 0 auto}
+  .tb-swat{width:34px;height:34px;border-radius:11px;display:flex;align-items:center;justify-content:center;flex:0 0 auto}
+  .tb-swat:hover{background:#f1f3f6}
+  .tb-swat>i{width:18px;height:18px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.14);display:block}
+  .tb-width{display:flex;align-items:center;gap:7px;padding:0 9px 0 5px;flex:0 0 auto}
+  .tb-width>i{display:block;border-radius:50%;background:#2b2f36;flex:0 0 auto}
+  #widthRange{-webkit-appearance:none;appearance:none;width:62px;height:20px;background:none;cursor:pointer}
+  #widthRange::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--accent) var(--p,40%),#e3e6ea var(--p,40%))}
+  #widthRange::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(16,24,40,.3),inset 0 0 0 1px rgba(16,24,40,.08);border:2px solid var(--accent)}
+  #widthRange::-moz-range-track{height:4px;border-radius:2px;background:#e3e6ea}
+  #widthRange::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--accent)}
+  #widthNum{font-size:11px;color:var(--muted);font-variant-numeric:tabular-nums;min-width:15px;text-align:center;font-weight:500}
+
+  /* ---------- 弹出层 ---------- */
+  .pop{
+    position:fixed;z-index:40;background:#fff;border-radius:var(--r);
+    box-shadow:var(--shadow-l),0 0 0 1px rgba(16,24,40,.05);
+    padding:10px;display:none;
+  }
+  .pop.show{display:block;animation:popin .13s ease-out}
+  @keyframes popin{from{opacity:0;transform:translateY(-4px) scale(.98)}to{opacity:1;transform:none}}
+  .pop-label{font-size:11px;font-weight:600;letter-spacing:.04em;color:var(--faint);padding:2px 4px 8px;text-transform:uppercase}
+  .swatches{display:grid;grid-template-columns:repeat(5,34px);gap:7px;padding:0 2px 4px}
+  .sw{width:34px;height:34px;border-radius:50%;position:relative;transition:transform .1s}
+  .sw:hover{transform:scale(1.1)}
+  .sw>i{position:absolute;inset:3px;border-radius:50%;box-shadow:inset 0 0 0 1px rgba(0,0,0,.13)}
+  .sw.sel>i{box-shadow:inset 0 0 0 1px rgba(0,0,0,.13),0 0 0 2px #fff,0 0 0 4px var(--accent)}
+  .custom-row{
+    display:flex;align-items:center;gap:9px;padding:9px 4px 2px;margin-top:7px;
+    border-top:1px solid var(--line);cursor:pointer;
+  }
+  .custom-row input[type=color]{
+    -webkit-appearance:none;appearance:none;width:32px;height:24px;padding:0;
+    border:1px solid var(--line);border-radius:7px;background:#fff;cursor:pointer;flex:0 0 auto;
+  }
+  .custom-row input[type=color]::-webkit-color-swatch-wrapper{padding:2px}
+  .custom-row input[type=color]::-webkit-color-swatch{border:0;border-radius:5px}
+  .custom-row input[type=color]::-moz-color-swatch{border:0;border-radius:5px}
+  .custom-row span{font-size:12.5px;color:var(--muted)}
+  .menu{min-width:196px;padding:6px}
+  .menu button{
+    display:flex;align-items:center;gap:10px;width:100%;padding:9px 10px;border-radius:9px;
+    font-size:13.5px;color:#30363d;text-align:left;white-space:nowrap;
+  }
+  .menu button:hover{background:#f3f5f8}
+  .menu button svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;color:var(--muted);flex:0 0 auto}
+  .menu .hint{margin-left:auto;font-size:11.5px;color:var(--faint);font-family:ui-monospace,Consolas,monospace}
+  .menu hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
+  .bgs{display:grid;grid-template-columns:repeat(3,64px);gap:8px;padding:2px}
+  .bgitem{width:64px;border-radius:9px;overflow:hidden;border:2px solid transparent;transition:border-color .12s}
+  .bgitem canvas{display:block;width:64px;height:44px}
+  .bgitem span{display:block;text-align:center;font-size:11px;color:var(--muted);padding:3px 0 4px}
+  .bgitem:hover{border-color:#d8dce3}
+  .bgitem.sel{border-color:var(--accent)}
+  .bgitem.sel span{color:var(--accent-ink);font-weight:600}
+
+  /* ---------- 笔触手感面板 ---------- */
+  #popPen{width:268px;padding:12px}
+  .pen-row{display:flex;align-items:center;justify-content:space-between;padding:2px 2px 7px}
+  .pen-row span{font-size:13px;color:#30363d;font-weight:500}
+  .pen-row em{font-style:normal;font-size:12px;color:var(--accent-ink);font-weight:600;background:var(--accent-weak);padding:1px 8px;border-radius:6px}
+  .slider{-webkit-appearance:none;appearance:none;width:100%;height:18px;background:none;cursor:pointer;display:block;margin:0 0 2px}
+  .slider::-webkit-slider-runnable-track{height:4px;border-radius:2px;background:linear-gradient(to right,var(--accent) var(--p,50%),#e3e6ea var(--p,50%))}
+  .slider::-webkit-slider-thumb{-webkit-appearance:none;width:14px;height:14px;margin-top:-5px;border-radius:50%;background:#fff;border:2px solid var(--accent);box-shadow:0 1px 3px rgba(16,24,40,.3)}
+  .slider::-moz-range-track{height:4px;border-radius:2px;background:#e3e6ea}
+  .slider::-moz-range-progress{height:4px;border-radius:2px;background:var(--accent)}
+  .slider::-moz-range-thumb{width:12px;height:12px;border-radius:50%;background:#fff;border:2px solid var(--accent)}
+  #psPreview{display:block;width:240px;height:76px;border-radius:9px;background:#fafbfc;box-shadow:inset 0 0 0 1px var(--line);margin:7px 0 8px}
+  .style-row{display:flex;gap:6px;padding:0 2px 2px}
+  .style-row button{
+    flex:1;font-size:12.5px;padding:7px 0;border-radius:8px;background:#f2f4f7;color:#41474f;
+    transition:background .12s,color .12s,box-shadow .12s;
+  }
+  .style-row button:hover{background:#e9ecf1}
+  .style-row button.on{
+    background:var(--accent-weak);color:var(--accent-ink);font-weight:600;
+    box-shadow:inset 0 0 0 1px rgba(79,110,247,.28);
+  }
+  .pen-hint{font-size:11.5px;line-height:1.6;color:var(--faint);padding:0 2px}
+  .pen-btns{display:flex;gap:6px;margin-top:9px}
+  .pen-btns button{flex:1;font-size:12px;padding:6px 0;border-radius:8px;background:#f2f4f7;color:#41474f}
+  .pen-btns button:hover{background:#e9ecf1}
+
+  /* ---------- 底部页条 ---------- */
+  #pagebar{
+    position:fixed;bottom:12px;left:50%;transform:translateX(-50%);
+    display:flex;align-items:center;gap:4px;padding:5px 8px;
+    background:rgba(255,255,255,.94);
+    -webkit-backdrop-filter:blur(16px) saturate(1.4);backdrop-filter:blur(16px) saturate(1.4);
+    border-radius:14px;box-shadow:var(--shadow-m),0 0 0 1px rgba(16,24,40,.045);z-index:30;
+    transition:opacity .18s,transform .18s;
+  }
+  #pagebar.hide{opacity:0;transform:translateX(-50%) translateY(10px);pointer-events:none}
+  #pagebar .pg-count{font-size:12.5px;color:var(--muted);padding:0 6px;font-variant-numeric:tabular-nums;min-width:52px;text-align:center}
+  #thumbs{position:fixed;bottom:64px;left:50%;transform:translateX(-50%) translateY(6px);
+    display:flex;gap:10px;padding:10px;background:#fff;border-radius:16px;
+    box-shadow:var(--shadow-l),0 0 0 1px rgba(16,24,40,.05);z-index:35;
+    max-width:min(92vw,900px);overflow-x:auto;opacity:0;pointer-events:none;transition:opacity .16s,transform .16s}
+  #thumbs.show{opacity:1;pointer-events:auto;transform:translateX(-50%)}
+  .thumb{position:relative;flex:0 0 auto;border-radius:10px;overflow:hidden;border:2px solid transparent;background:#fff;cursor:pointer;transition:border-color .12s}
+  .thumb canvas{display:block;width:132px;height:88px;background:#fff}
+  .thumb .n{position:absolute;left:5px;bottom:4px;font-size:10.5px;color:#8b929b;background:rgba(255,255,255,.9);padding:0 4px;border-radius:4px;line-height:15px}
+  .thumb.sel{border-color:var(--accent)}
+  .thumb .del{position:absolute;right:4px;top:4px;width:20px;height:20px;border-radius:6px;background:rgba(255,255,255,.95);display:none;align-items:center;justify-content:center;box-shadow:var(--shadow-s);color:#8b929b}
+  .thumb .del svg{width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+  .thumb:hover .del{display:flex}
+  .pager-btn{width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;color:#4b5158}
+  .pager-btn:hover{background:#f1f3f6}
+  .pager-btn:disabled{opacity:.3;background:none;cursor:default}
+  .pager-btn svg{width:16px;height:16px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+
+  /* ---------- 文字 / 便签编辑浮层 ---------- */
+  #editor{
+    position:fixed;z-index:50;display:none;min-width:40px;
+    background:transparent;border:0;outline:none;resize:none;overflow:hidden;
+    padding:0;margin:0;line-height:1.35;white-space:pre-wrap;word-break:break-word;
+    caret-color:var(--accent);-webkit-user-select:text;user-select:text;
+  }
+  #editor.on{display:block}
+  #editor.note{
+    padding:10px;border-radius:6px;box-shadow:0 0 0 2px var(--accent);
+  }
+
+  /* ---------- 选中框控制条 ---------- */
+  #selbar{
+    position:fixed;z-index:36;display:none;align-items:center;gap:2px;padding:4px;
+    background:#fff;border-radius:12px;box-shadow:var(--shadow-l),0 0 0 1px rgba(16,24,40,.06);
+  }
+  #selbar.show{display:flex}
+  #selbar .tb-ico{width:30px;height:30px;border-radius:8px}
+  #selbar .tb-ico svg{width:16px;height:16px}
+  #selbar .tb-swat{width:28px;height:28px;border-radius:8px}
+  #selbar .tb-swat>i{width:15px;height:15px}
+
+  /* ---------- 浮层提示 ---------- */
+  #toast{
+    position:fixed;left:50%;top:76px;transform:translateX(-50%) translateY(-6px);
+    background:rgba(31,35,40,.92);color:#fff;font-size:13px;padding:8px 14px;border-radius:10px;
+    opacity:0;pointer-events:none;transition:opacity .18s,transform .18s;z-index:60;
+    box-shadow:var(--shadow-m);max-width:80vw;text-align:center;
+  }
+  #toast.show{opacity:1;transform:translateX(-50%)}
+  #dropMask{
+    position:fixed;inset:0;z-index:70;display:none;place-items:center;
+    background:rgba(79,110,247,.08);border:2px dashed var(--accent);border-radius:0;
+  }
+  #dropMask.on{display:grid}
+  #dropMask div{background:#fff;padding:16px 24px;border-radius:14px;box-shadow:var(--shadow-l);font-size:15px;font-weight:600;color:var(--accent-ink)}
+
+  @media (max-width:720px){
+    #toolbar{gap:0;padding:4px;border-radius:16px}
+    .tb-ico{width:32px;height:32px;border-radius:9px}
+    .tb-ico svg{width:17px;height:17px}
+    #widthRange{width:44px}
+    .tb-width{padding:0 4px}
+    .tb-sep{margin:0 2px}
+    #pagebar .pg-count{min-width:44px;font-size:12px}
+  }
+  @media (max-width:520px){
+    .tb-width{display:none}
+    .tb-desktop{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="base"></canvas>
+  <canvas id="live"></canvas>
+</div>
+
+<header id="toolbar">
+  <button class="tb-ico on" data-tool="pen" title="画笔 (P)">
+    <svg viewBox="0 0 24 24"><path d="M12 19l7-7 3 3-7 7-3-3z"/><path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="M2 2l7.586 7.586"/><circle cx="11" cy="11" r="2"/></svg>
+  </button>
+  <button class="tb-ico" data-tool="marker" title="荧光笔 (M)">
+    <svg viewBox="0 0 24 24"><path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4z"/></svg>
+  </button>
+  <button class="tb-ico" data-tool="eraser" title="橡皮 (E)">
+    <svg viewBox="0 0 24 24"><path d="m7 21-4.3-4.3a2 2 0 0 1 0-2.8l9.6-9.6a2 2 0 0 1 2.8 0l5.6 5.6a2 2 0 0 1 0 2.8L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg>
+  </button>
+  <button class="tb-ico" data-tool="select" title="选择 (V)">
+    <svg viewBox="0 0 24 24"><path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/><circle cx="5" cy="16" r="2"/></svg>
+  </button>
+  <div class="tb-sep"></div>
+  <button class="tb-ico" data-tool="note" title="便签 (N)">
+    <svg viewBox="0 0 24 24"><path d="M15.5 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8.5L15.5 3z"/><path d="M15 3v6h6"/></svg>
+  </button>
+  <button class="tb-ico" data-tool="text" title="文字 (T)">
+    <svg viewBox="0 0 24 24"><path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/></svg>
+  </button>
+  <button class="tb-ico" id="btnImage" title="插入图片 (Ctrl+V 可直接粘贴)">
+    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="m21 15-4.4-4.4a2 2 0 0 0-2.8 0L5 19"/></svg>
+  </button>
+  <div class="tb-sep"></div>
+  <button class="tb-swat" id="btnColor" title="颜色">
+    <i id="colorDot" style="background:#2b2f36"></i>
+  </button>
+  <div class="tb-width">
+    <i id="widthPreview" style="width:4px;height:4px"></i>
+    <input type="range" id="widthRange" min="0" max="100" step="1" value="42" title="粗细">
+    <span id="widthNum">4</span>
+  </div>
+  <button class="tb-ico tb-desktop" id="btnPen" title="笔触手感 / 压感强度">
+    <svg viewBox="0 0 24 24"><path d="M3 17c3 0 3-10 6-10s3 10 6 10 2-4 6-4"/><circle cx="12" cy="12" r="0.6" fill="currentColor" stroke="none"/></svg>
+  </button>
+  <div class="tb-sep tb-desktop"></div>
+  <button class="tb-ico tb-desktop" id="btnUndo" title="撤销 (Ctrl+Z)">
+    <svg viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></svg>
+  </button>
+  <button class="tb-ico tb-desktop" id="btnRedo" title="重做 (Ctrl+Y)">
+    <svg viewBox="0 0 24 24"><path d="M21 7v6h-6"/><path d="M3 17a9 9 0 0 1 9-9 9 9 0 0 1 6 2.3l3 2.7"/></svg>
+  </button>
+  <div class="tb-sep"></div>
+  <button class="tb-ico" id="btnExport" title="导出 / 文件">
+    <svg viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+  </button>
+  <button class="tb-ico" id="btnBg" title="背景模板">
+    <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.2"/><rect x="14" y="3" width="7" height="7" rx="1.2"/><rect x="3" y="14" width="7" height="7" rx="1.2"/><rect x="14" y="14" width="7" height="7" rx="1.2"/></svg>
+  </button>
+  <button class="tb-ico tb-desktop" id="btnHelp" title="快捷键">
+    <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.1 9a3 3 0 0 1 5.8 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+  </button>
+</header>
+
+<div class="pop" id="popColor">
+  <div class="pop-label">画笔颜色</div>
+  <div class="swatches" id="swatches"></div>
+  <label class="custom-row" for="customColor">
+    <input type="color" id="customColor" value="#000000">
+    <span>自定义颜色…</span>
+  </label>
+</div>
+
+<div class="pop" id="popBg">
+  <div class="pop-label">背景模板</div>
+  <div class="bgs" id="bgList"></div>
+</div>
+
+<div class="pop" id="popPen">
+  <div class="pop-label">笔触手感</div>
+  <div class="pen-row">
+    <span>压感强度</span>
+    <em id="psVal">中</em>
+  </div>
+  <input type="range" class="slider" id="psRange" min="0" max="100" step="1" value="50">
+  <div class="pen-row" style="padding-top:12px">
+    <span>速度墨量</span>
+    <em id="spVal">中</em>
+  </div>
+  <input type="range" class="slider" id="spRange" min="0" max="100" step="1" value="45">
+  <div class="pen-row" style="padding-top:12px">
+    <span>笔刷风格</span>
+  </div>
+  <div class="style-row" id="styleRow">
+    <button data-style="round" class="on">圆润</button>
+    <button data-style="wei">魏碑</button>
+  </div>
+  <canvas id="psPreview" width="480" height="152"></canvas>
+  <div class="pen-hint">
+    拖动滑杆实时看效果。示范笔画:左慢右快。<br>
+    <b>压感强度</b>决定轻压能细到什么程度;<b>速度墨量</b>越大,
+    写得越快线条越细、转折处顿笔越明显(中文出锋就靠它)。
+  </div>
+  <div class="pen-hint" id="barrelState" style="margin-top:6px;cursor:pointer">侧键：按住时临时橡皮，松开恢复。</div>
+  <div class="pen-btns">
+    <button id="psDefault">恢复默认</button>
+    <button id="spDefault">仅重置墨量</button>
+  </div>
+</div>
+
+<div class="pop menu" id="popExport">
+  <button id="miSave"><svg viewBox="0 0 24 24"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8"/><path d="M7 3v5h8"/></svg>保存项目文件<span class="hint">Ctrl+S</span></button>
+  <button id="miOpen"><svg viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/></svg>打开项目文件<span class="hint">Ctrl+O</span></button>
+  <hr>
+  <button id="miPng"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2.5"/><circle cx="8.5" cy="8.5" r="1.8"/><path d="m21 15-4.4-4.4a2 2 0 0 0-2.8 0L5 19"/></svg>导出当前页 PNG</button>
+  <button id="miPngAll"><svg viewBox="0 0 24 24"><rect x="2.5" y="6.5" width="14" height="14" rx="2"/><path d="M6.5 6.5v-2a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-2"/></svg>导出全部页 PNG</button>
+  <button id="miSvg"><svg viewBox="0 0 24 24"><path d="M4 20 20 4"/><path d="M4 4h6v6"/><path d="M14 20h6v-6"/><circle cx="7" cy="17" r="1.6"/><circle cx="17" cy="7" r="1.6"/></svg>导出 SVG（矢量）</button>
+  <button id="miPdf"><svg viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M8 13h8M8 17h5"/></svg>导出 PDF（全部页）</button>
+  <hr>
+  <button id="miClear"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>清空当前页</button>
+  <button id="miReset"><svg viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/></svg>清空全部（重置）</button>
+</div>
+
+<div class="pop menu" id="popHelp">
+  <div class="pop-label">快捷键</div>
+  <div style="font-size:13px;line-height:1.9;color:#41474f;padding:2px 10px 6px">
+    <div><b>P/M/E/V/N/T/H</b> 切工具</div>
+    <div><b>空格拖动</b> 平移画布</div>
+    <div><b>Alt+左键拖动</b> 平移（最稳，不会被浏览器手势抢）</div>
+    <div><b>中键拖动</b> 平移画布</div>
+    <div><b>右键拖动</b> 平移（浏览器开了鼠标手势时会失效）</div>
+    <div><b>滚轮</b> 缩放（以光标为中心）</div>
+    <div><b>[ ]</b> 笔粗细</div>
+    <div><b>Ctrl+Z / Y</b> 撤销 / 重做</div>
+    <div><b>Ctrl+C / V</b> 复制 / 粘贴（图片也行）</div>
+    <div><b>Delete</b> 删除选中</div>
+    <div><b>Ctrl+D</b> 原地复制一份</div>
+    <div><b>Tab</b> 隐藏 / 显示工具栏</div>
+    <div><b>双击</b> 编辑文字或便签</div>
+  </div>
+</div>
+
+<div id="selbar">
+  <button class="tb-ico" id="sbDup" title="复制一份 (Ctrl+D)"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg></button>
+  <button class="tb-ico" id="sbFront" title="置顶"><svg viewBox="0 0 24 24"><path d="M12 19V5"/><path d="m5 12 7-7 7 7"/></svg></button>
+  <button class="tb-ico" id="sbBack" title="置底"><svg viewBox="0 0 24 24"><path d="M12 5v14"/><path d="m5 12 7 7 7-7"/></svg></button>
+  <button class="tb-ico" id="sbDel" title="删除 (Delete)"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg></button>
+</div>
+
+<footer id="pagebar">
+  <button class="pager-btn" id="pgPrev" title="上一页"><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg></button>
+  <button id="btnThumbs" style="padding:0"><span class="pg-count" id="pgCount">1 / 1</span></button>
+  <button class="pager-btn" id="pgNext" title="下一页"><svg viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></svg></button>
+  <div class="tb-sep"></div>
+  <button class="pager-btn" id="pgAdd" title="新建页"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+  <button class="pager-btn" id="pgMenu" title="页面操作"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.4" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.4" fill="currentColor" stroke="none"/></svg></button>
+</footer>
+
+<div id="thumbs"></div>
+<div class="pop menu" id="popPage">
+  <button id="miPageDup"><svg viewBox="0 0 24 24"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M16 8V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h3"/></svg>复制当前页</button>
+  <button id="miPageNew"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>新建空白页</button>
+  <hr>
+  <button id="miPageDel"><svg viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/></svg>删除当前页</button>
+</div>
+
+<textarea id="editor" spellcheck="false" autocomplete="off"></textarea>
+<div class="pop" id="popEraser">
+  <div class="pop-label">橡皮</div>
+  <div class="pen-row">
+    <span>橡皮大小</span>
+    <em id="erVal">48</em>
+  </div>
+  <input type="range" class="slider" id="erRange" min="8" max="80" step="2" value="48">
+  <div class="pen-hint">按住划过笔画即可删除整笔；按住笔侧键也能临时当橡皮。</div>
+  <div class="pen-btns">
+    <button id="erClearPage">清空当前页</button>
+    <button id="erClearAll">清空全部</button>
+  </div>
+</div>
+
+<div id="dropMask"><div>松手放入图片</div></div>
+<div id="toast"></div>
+<input type="file" id="fileImage" accept="image/*" multiple hidden>
+<input type="file" id="fileProject" accept=".wboard,.json,application/json" hidden>
+
+<script>/*INLINE:src/backgrounds.js*/</script>
+<script>/*INLINE:src/pdf-export.js*/</script>
+<script>/*INLINE:src/engine-core.js*/</script>
+<script>/*INLINE:src/engine-input.js*/</script>
+<script>/*INLINE:src/engine-ui.js*/</script>
+</body>
+</html>
